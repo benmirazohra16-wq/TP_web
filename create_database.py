@@ -4,6 +4,7 @@ import sqlite3
 connection = sqlite3.connect("pokedex.db")
 cursor = connection.cursor()
 
+# On
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS pokemon (
         number INTEGER PRIMARY KEY,
@@ -17,7 +18,10 @@ cursor.execute("""
     )
 """)
 
+
+
 connection.commit()
 connection.close()
+print("Base de données créée.")
 
-print("Base de données créée !! enfin !")
+
