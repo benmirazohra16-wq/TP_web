@@ -1,14 +1,25 @@
-from fastapi import FastAPI, HTTPException
-
-from clients.pokeapi import (
-    PokeApiUnavailableError,
-    PokemonNotFoundError,
-    get_pokemon_from_api,
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from schemas.pokemon import Pokemon
+from services.pokemon_service import scan_pokemon
+from schemas.pokemon import Overview
+from repositories.pokemon_repository import (
+    get_pokemon_by_number,
+    get_all_pokemons,
+    get_max_number_pokemon,
+    get_type_number_pokemon,
+    get_records_pokemon,
 )
-from repositories.pokemon_repository import get_pokemon_by_number, save_pokemon
-from schema.pokemon import Pokedex
+from core.security import verify_token
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
@@ -16,27 +27,38 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/pokemon-species/{number}/scan", response_model=Pokedex)
-def scan_pokemon(number: int):
+@app.get("/stats", response_model=Overview)
+def get_pokemons():
+    return get_max_number_pokemon()
 
-    save_pokemon = get_pokemon_by_number(number)
 
-    #if save_pokemon is not None : 
-        #return pokemon
-    if save_pokemon is not None : 
-        print("im not here");
-    
-    if get_pokemon_by_number(number) is not None:
-        raise HTTPException(status_code=409, detail="Pokémon déjà enregistré")
+@app.get("/stats/types", response_model=dict[str, int])
+def get_pokemons():
+    return get_type_number_pokemon()
 
-    try:
-        data = get_pokemon_from_api(number)
-    except PokemonNotFoundError:
-        raise HTTPException(status_code=404, detail="Pokémon introuvable")
-    except PokeApiUnavailableError:
-        raise HTTPException(status_code=502, detail="PokéAPI indisponible")
 
-    pokemon = {"number": data["id"],"name": data["name"],"name_fr": data["name"], "types": [t["type"]["name"] for t in data["types"]], "image_url": data["sprites"]["front_default"],"height": data["height"] * 10, "weight": data["weight"] * 100 ,"evolves_from_number": None, }
-    save_pokemon = get_pokemon_by_number(number)
- 
+@app.get("/stats/records", response_model=dict[str, int])
+def get_pokemons():
+    return get_records_pokemon()
+
+
+@app.get("/pokemons", response_model=list[Pokemon])
+def get_pokemons():
+    return get_all_pokemons()
+
+
+@app.get(
+    "/pokemons/{number}/scan",
+    response_model=Pokemon,
+    dependencies=[Depends(verify_token)],
+)
+def scan(number: int):
+    return scan_pokemon(number)
+
+
+@app.get("/pokemons/{number}", response_model=Pokemon)
+def get_pokemon(number: int):
+    pokemon = get_pokemon_by_number(number)
+    if pokemon is None:
+        raise HTTPException(status_code=404, detail="Pokémon non enregistré")
     return pokemon

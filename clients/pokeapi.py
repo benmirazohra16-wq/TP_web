@@ -1,28 +1,33 @@
 import requests
 
-Pokeapi_URL = "https://pokeapi.co/api/v2"
+BASE_URL = "https://pokeapi.co/api/v2"
 
-
-class PokemonNotFoundError(Exception):
-    """Non existant dans PokéAPI."""
-
-
-class PokeApiUnavailableError(Exception):
-    """Ne répond pas ou erreur serveur."""
-
-
-def get_pokemon_from_api(number: int) -> dict:
-    """Récupère les données."""
-    url = f"{Pokeapi_URL}/pokemon/{number}"
-
+def get_pokemon_from_api(number: int):
     try:
-        response = requests.get(url)
-    except requests.RequestException as error:
-        raise PokeApiUnavailableError("Pas joignable") from error
+        response = requests.get(f"{BASE_URL}/pokemon/{number}")
+        if response.status_code != 200:
+            return None
+        return response.json()
+    except requests.RequestException:
+        return None
 
-    if response.status_code == 404:
-        raise PokemonNotFoundError(f"Pokémon {number} introuvable")
-    if not response.ok:
-        raise PokeApiUnavailableError(f"PokéAPI a répondu {response.status_code}")
 
-    return response.json()
+def get_pokemon_species_from_api(number: int):
+    try:
+        response = requests.get(f"{BASE_URL}/pokemon-species/{number}")
+        if response.status_code != 200:
+            return None
+        return response.json()
+    except requests.RequestException:
+        return None
+
+def get_type_from_api(type_name: str):
+    try:
+        response = requests.get(f"{BASE_URL}/type/{type_name}")
+        if response.status_code != 200:
+            return None
+        return response.json()
+    except requests.RequestException:
+        return None
+
+
