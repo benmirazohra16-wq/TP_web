@@ -3,11 +3,18 @@ from repositories.pokemon_repository import (
     create_pokemon,
     get_type_by_name,
     create_type,
+    get_tallest_pokemon,
+    get_heaviest_pokemon,
+    get_highest_number_pokemon,
+    search_pokemons,
+    create_evolutions,
+    get_evolution_tree,
 )
 from clients.pokeapi import (
     get_pokemon_from_api,
     get_pokemon_species_from_api,
     get_type_from_api,
+    get_evolution_chain_from_api,
 )
 from fastapi import HTTPException
 
@@ -75,6 +82,12 @@ def scan_pokemon(number: int):
         if parent_number <= 151:
             evolves_from_number = parent_number
 
+    # Chaîne d'évolution complète (relations Gen 1 uniquement)
+    chain = get_evolution_chain_from_api(species["evolution_chain"]["url"])
+    if chain is None:
+        raise HTTPException(status_code=502, detail="PokéAPI indisponible")
+    evolutions = extract_evolutions(chain["chain"])
+
     pokemon_data = {
         "number": data["id"],
         "name": data["name"],
@@ -86,4 +99,54 @@ def scan_pokemon(number: int):
         "evolves_from_number": evolves_from_number,
     }
 
-    return create_pokemon(pokemon_data)
+    created = create_pokemon(pokemon_data)
+    create_evolutions(evolutions)
+    return created
+
+
+def _species_number(species: dict) -> int:
+    # ex : https://pokeapi.co/api/v2/pokemon-species/1/ -> 1
+    return int(species["url"].rstrip("/").split("/")[-1])
+
+
+def extract_evolutions(node: dict) -> list[tuple[int, int]]:
+    """Parcourt récursivement la chaîne PokéAPI et renvoie les relations
+    (from_number, to_number) dont les deux Pokémon sont de la génération 1."""
+    relations = []
+    from_number = _species_number(node["species"])
+    for child in node["evolves_to"]:
+        to_number = _species_number(child["species"])
+        if from_number <= 151 and to_number <= 151:
+            relations.append((from_number, to_number))
+        relations.extend(extract_evolutions(child))
+    return relations
+
+
+def get_evolution_chain(number: int) -> dict:
+    if get_pokemon_by_number(number) is None:
+        raise HTTPException(status_code=404, detail="Pokémon non enregistré")
+    return get_evolution_tree(number)
+
+
+def search(filters) -> dict:
+    results = search_pokemons(
+        name=filters.name,
+        type=filters.type,
+        min_height=filters.min_height,
+        max_height=filters.max_height,
+        min_weight=filters.min_weight,
+        max_weight=filters.max_weight,
+    )
+    return {"count": len(results), "results": results}
+
+
+def get_records() -> dict:
+    return {
+        "tallest": get_tallest_pokemon(),
+        "heaviest": get_heaviest_pokemon(),
+        "highest_number": get_highest_number_pokemon(),
+    }
+
+
+def get_plage_pokemon() -> dict:
+    return {}

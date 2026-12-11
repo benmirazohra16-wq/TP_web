@@ -24,6 +24,19 @@ cursor.execute("""
     )
 """)
 
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS pokemon_evolutions (
+        from_number INTEGER NOT NULL,
+        to_number INTEGER NOT NULL,
+        PRIMARY KEY (from_number, to_number)
+    )
+""")
+
+cursor.execute("""
+    DELETE FROM pokemon WHERE number = 25
+    )
+""")
+
 connection.commit()
 connection.close()
 print("Base de données créée avec succès.")

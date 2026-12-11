@@ -29,7 +29,29 @@ class dict[str, int](BaseModel):
     type_count: int
 
 
-class Heaviest(BaseModel):
+class FilterParams(BaseModel):
+    name: str | None = None
+    type: str | None = None
+    min_height: int | None = None
+    max_height: int | None = None
+    min_weight: float | None = None
+    max_weight: float | None = None
+
+
+class SearchResult(BaseModel):
     number: int
     name_fr: str
+    types: list[str]
+    height: int
     weight: int
+
+
+class SearchResponse(BaseModel):
+    count: int
+    results: list[SearchResult]
+
+
+class EvolutionNode(BaseModel):
+    number: int
+    name: str
+    evolutions: list["EvolutionNode"] = []
