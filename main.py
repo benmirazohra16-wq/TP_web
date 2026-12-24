@@ -1,26 +1,24 @@
+from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from schemas.pokemon import Pokemon
+from schemas.pokemon import Pokemon, SearchResponse, Attack, Ball
 from services.pokemon_service import (
     scan_pokemon,
+    get_overview_stats,
+    get_type_stats,
     get_records,
-    search,
     get_evolution_chain,
+    get_pokemon_attacks,
+    get_pokemons_with_attack,
+    scan_balls,
 )
-from schemas.pokemon import Overview, FilterParams, SearchResponse, EvolutionNode
 from repositories.pokemon_repository import (
     get_pokemon_by_number,
     get_all_pokemons,
-    get_max_number_pokemon,
-    get_type_number_pokemon,
+    search_pokemons,
+    get_all_balls,
 )
 from core.security import verify_token
-from typing import Optional
-
-from typing import Annotated, Literal
-
-from fastapi import FastAPI, Query
-from pydantic import BaseModel, Field
 
 app = FastAPI()
 
@@ -59,14 +57,15 @@ def get_pokemon(number: int):
     return pokemon
 
 
-@app.get("/stats", response_model=Overview)
-def get_pokemons():
-    return get_max_number_pokemon()
+# 18. Statistiques
+@app.get("/stats")
+def stats():
+    return get_overview_stats()
 
 
-@app.get("/stats/types", response_model=dict[str, int])
-def get_pokemons():
-    return get_type_number_pokemon()
+@app.get("/stats/types")
+def stats_types():
+    return get_type_stats()
 
 
 @app.get("/stats/records")
@@ -74,11 +73,50 @@ def stats_records():
     return get_records()
 
 
+# 19. Recherche avancée
 @app.get("/search", response_model=SearchResponse)
-def search_pokemon(filter_query: Annotated[FilterParams, Query()]):
-    return search(filter_query)
+def search(
+    name: Optional[str] = None,
+    type: Optional[str] = None,
+    min_height: Optional[int] = None,
+    max_height: Optional[int] = None,
+    min_weight: Optional[float] = None,
+    max_weight: Optional[float] = None,
+):
+    results = search_pokemons(
+        name=name,
+        type=type,
+        min_height=min_height,
+        max_height=max_height,
+        min_weight=min_weight,
+        max_weight=max_weight,
+    )
+    return {"count": len(results), "results": results}
 
 
-@app.get("/pokemons/{number}/evolutions", response_model=EvolutionNode)
-def get_evolutions(number: int):
+# 20. Évolutions
+@app.get("/pokemons/{number}/evolutions")
+def evolutions(number: int):
     return get_evolution_chain(number)
+
+
+# Attaques
+@app.get("/pokemons/{number}/attacks", response_model=list[Attack])
+def attacks(number: int):
+    return get_pokemon_attacks(number)
+
+
+@app.get("/attacks/{attack_id}/pokemons", response_model=list[Pokemon])
+def pokemons_with_attack(attack_id: int):
+    return get_pokemons_with_attack(attack_id)
+
+
+# 22. Balls
+@app.get("/balls/scan", response_model=list[Ball])
+def balls_scan():
+    return scan_balls()
+
+
+@app.get("/balls", response_model=list[Ball])
+def balls():
+    return get_all_balls()

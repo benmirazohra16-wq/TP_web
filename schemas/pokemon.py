@@ -18,26 +18,7 @@ class Pokemon(BaseModel):
 # print(p)
 
 
-class Overview(BaseModel):
-    discovered: int
-    remaining: int
-    completion_pourcentage: float
-
-
-class dict[str, int](BaseModel):
-    type: str
-    type_count: int
-
-
-class FilterParams(BaseModel):
-    name: str | None = None
-    type: str | None = None
-    min_height: int | None = None
-    max_height: int | None = None
-    min_weight: float | None = None
-    max_weight: float | None = None
-
-
+# 19. Recherche avancée
 class SearchResult(BaseModel):
     number: int
     name_fr: str
@@ -51,7 +32,20 @@ class SearchResponse(BaseModel):
     results: list[SearchResult]
 
 
-class EvolutionNode(BaseModel):
-    number: int
+# Attaques
+class Attack(BaseModel):
+    id: int
     name: str
-    evolutions: list["EvolutionNode"] = []
+    name_fr: str
+    type: str
+    power: int | None = None
+    accuracy: int | None = None
+    pp: int | None = None
+
+
+class Ball(BaseModel):
+    id: int
+    name: str
+    name_fr: str
+    purchase_price: int
+    sell_price: int

@@ -1,5 +1,4 @@
 from db.database import get_connection
-from schemas.pokemon import Overview
 import json
 
 
@@ -84,47 +83,36 @@ def create_type(type_data: dict):
     return type_data
 
 
-def get_max_number_pokemon() -> Overview:
+# ---------------------------------------------------------------------------
+# 18. Statistiques
+# ---------------------------------------------------------------------------
+def count_pokemons():
     connection = get_connection()
     cursor = connection.cursor()
-    cursor.execute(""" SELECT COUNT(*) FROM pokemon ORDER BY number DESC LIMIT 1""")
-
-    rows = cursor.fetchone()[0]
+    cursor.execute("SELECT COUNT(*) AS total FROM pokemon")
+    total = cursor.fetchone()["total"]
     connection.close()
-
-    print(rows)
-
-    discovered = rows
-    remaining = 151 - rows
-    completion_pourcentage = (rows / 151) * 100
-
-    print(discovered, remaining, completion_pourcentage)
-
-    return Overview(
-        discovered=discovered,
-        remaining=remaining,
-        completion_pourcentage=completion_pourcentage,
-    )
+    return total
 
 
-def get_type_number_pokemon() -> dict[str, int]:
+def count_pokemons_by_type():
+    # json_each éclate la liste JSON des types : un Pokémon à 2 types
+    # produit 2 lignes, donc il est compté dans chacun de ses types.
     connection = get_connection()
     cursor = connection.cursor()
-    cursor.execute("SELECT types FROM pokemon")
+    cursor.execute("""
+        SELECT j.value AS type_name, COUNT(*) AS total
+        FROM pokemon, json_each(pokemon.types) AS j
+        GROUP BY j.value
+        ORDER BY total DESC, j.value
+        """)
     rows = cursor.fetchall()
     connection.close()
-
-    type_counts = {}
-
-    for row in rows:
-        for t in json.loads(row[0]):
-            type_counts[t] = type_counts.get(t, 0) + 1
-
-    return type_counts
+    return {row["type_name"]: row["total"] for row in rows}
 
 
 def _get_record(column: str):
-
+    # `column` vient uniquement du code (jamais de l'utilisateur)
     connection = get_connection()
     cursor = connection.cursor()
     cursor.execute(
@@ -148,10 +136,9 @@ def get_highest_number_pokemon():
     return _get_record("number")
 
 
-def get_plage_pokemon():
-    pass
-
-
+# ---------------------------------------------------------------------------
+# 19. Recherche avancée
+# ---------------------------------------------------------------------------
 def search_pokemons(
     name=None,
     type=None,
@@ -160,14 +147,14 @@ def search_pokemons(
     min_weight=None,
     max_weight=None,
 ):
-    """Recherche multicritères (taille en cm, poids en kg dans les paramètres)."""
+    # height est en cm ; weight est stocké en grammes, alors que
+    # min_weight / max_weight sont fournis en kg.
     conditions = []
     params = []
 
     if name:
-        escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        conditions.append("name_fr LIKE ? ESCAPE '\\'")
-        params.append(f"%{escaped}%")
+        conditions.append("name_fr LIKE ?")
+        params.append(f"%{name}%")
     if type:
         conditions.append(
             "EXISTS (SELECT 1 FROM json_each(pokemon.types) "
@@ -182,12 +169,12 @@ def search_pokemons(
         params.append(max_height)
     if min_weight is not None:
         conditions.append("weight >= ?")
-        params.append(min_weight * 1000)  # kg -> g (poids stocké en grammes)
+        params.append(min_weight * 1000)
     if max_weight is not None:
         conditions.append("weight <= ?")
         params.append(max_weight * 1000)
 
-    query = "SELECT number, name_fr, types, height, weight FROM pokemon"
+    query = "SELECT * FROM pokemon"
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY number"
@@ -198,16 +185,19 @@ def search_pokemons(
     rows = cursor.fetchall()
     connection.close()
 
-    results = []
+    pokemons = []
     for row in rows:
         pokemon = dict(row)
         pokemon["types"] = json.loads(pokemon["types"])
-        results.append(pokemon)
-    return results
+        pokemons.append(pokemon)
+    return pokemons
 
 
+# ---------------------------------------------------------------------------
+# 20. Évolutions
+# ---------------------------------------------------------------------------
 def create_evolutions(relations: list[tuple[int, int]]):
-    """Enregistre les relations (from, to) ; les doublons sont ignorés."""
+    # INSERT OR IGNORE + index unique => pas de doublons
     connection = get_connection()
     cursor = connection.cursor()
     cursor.executemany(
@@ -218,45 +208,144 @@ def create_evolutions(relations: list[tuple[int, int]]):
     connection.close()
 
 
-def get_evolution_tree(number: int) -> dict:
-    """Reconstruit l'arbre d'évolution complet à partir de la table pivot."""
+def get_previous_evolution_number(number: int):
     connection = get_connection()
     cursor = connection.cursor()
-
-    def get_name(n: int) -> str:
-        cursor.execute("SELECT name_fr FROM pokemon WHERE number = ?", (n,))
-        row = cursor.fetchone()
-        return row["name_fr"] if row is not None else "?"
-
-    # 1. Remonter jusqu'à la racine de la chaîne
-    root = number
-    seen = {root}
-    while True:
-        cursor.execute(
-            "SELECT from_number FROM pokemon_evolutions WHERE to_number = ?", (root,)
-        )
-        row = cursor.fetchone()
-        if row is None or row["from_number"] in seen:
-            break
-        root = row["from_number"]
-        seen.add(root)
-
-    # 2. Redescendre en conservant les ramifications
-    def build(n: int, visited: set) -> dict:
-        cursor.execute(
-            "SELECT to_number FROM pokemon_evolutions WHERE from_number = ? "
-            "ORDER BY to_number",
-            (n,),
-        )
-        children = [r["to_number"] for r in cursor.fetchall()]
-        return {
-            "number": n,
-            "name": get_name(n),
-            "evolutions": [
-                build(c, visited | {n}) for c in children if c not in visited
-            ],
-        }
-
-    tree = build(root, set())
+    cursor.execute(
+        "SELECT from_number FROM pokemon_evolutions WHERE to_number = ? LIMIT 1",
+        (number,),
+    )
+    row = cursor.fetchone()
     connection.close()
-    return tree
+    return row["from_number"] if row is not None else None
+
+
+def get_next_evolution_numbers(number: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT to_number FROM pokemon_evolutions WHERE from_number = ? ORDER BY to_number",
+        (number,),
+    )
+    rows = cursor.fetchall()
+    connection.close()
+    return [row["to_number"] for row in rows]
+
+
+# ---------------------------------------------------------------------------
+# Attaques
+# ---------------------------------------------------------------------------
+def get_attack_by_id(attack_id: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute("SELECT * FROM attacks WHERE id = ?", (attack_id,))
+    row = cursor.fetchone()
+    connection.close()
+    return dict(row) if row is not None else None
+
+
+def create_attack(attack: dict):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        """
+        INSERT OR IGNORE INTO attacks (id, name, name_fr, type, power, accuracy, pp)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            attack["id"],
+            attack["name"],
+            attack["name_fr"],
+            attack["type"],
+            attack["power"],
+            attack["accuracy"],
+            attack["pp"],
+        ),
+    )
+    connection.commit()
+    connection.close()
+    return attack
+
+
+def link_pokemon_attack(pokemon_id: int, attack_id: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        "INSERT OR IGNORE INTO pokemon_attacks (pokemon_id, attack_id) VALUES (?, ?)",
+        (pokemon_id, attack_id),
+    )
+    connection.commit()
+    connection.close()
+
+
+def get_attacks_by_pokemon(number: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        """
+        SELECT a.* FROM attacks a
+        JOIN pokemon_attacks pa ON pa.attack_id = a.id
+        WHERE pa.pokemon_id = ?
+        ORDER BY a.id
+        """,
+        (number,),
+    )
+    rows = cursor.fetchall()
+    connection.close()
+    return [dict(row) for row in rows]
+
+
+def get_pokemons_by_attack(attack_id: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        """
+        SELECT p.* FROM pokemon p
+        JOIN pokemon_attacks pa ON pa.pokemon_id = p.number
+        WHERE pa.attack_id = ?
+        ORDER BY p.number
+        """,
+        (attack_id,),
+    )
+    rows = cursor.fetchall()
+    connection.close()
+
+    pokemons = []
+    for row in rows:
+        pokemon = dict(row)
+        pokemon["types"] = json.loads(pokemon["types"])
+        pokemons.append(pokemon)
+    return pokemons
+
+
+# ---------------------------------------------------------------------------
+# 22. Balls
+# ---------------------------------------------------------------------------
+def create_ball(ball: dict):
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute(
+        """
+        INSERT OR REPLACE INTO balls (id, name, name_fr, purchase_price, sell_price)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            ball["id"],
+            ball["name"],
+            ball["name_fr"],
+            ball["purchase_price"],
+            ball["sell_price"],
+        ),
+    )
+    connection.commit()
+    connection.close()
+    return ball
+
+
+def get_all_balls():
+    connection = get_connection()
+    cursor = connection.cursor()
+    cursor.execute("SELECT * FROM balls ORDER BY id")
+    rows = cursor.fetchall()
+    connection.close()
+    return [dict(row) for row in rows]
